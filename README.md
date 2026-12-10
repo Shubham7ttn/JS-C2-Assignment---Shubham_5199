@@ -1,49 +1,44 @@
 # Secure Knowledge Assistant
 
-**C2 Level Assessment Project**  
-**Developer:** Shubham 
-**Employee ID:** 5199  
-**Organization:** TO THE NEW
+**C2 Level Assessment Project**
 
-An AI-powered enterprise document assistant focused on secure document retrieval, team-based access control, accurate answers with citations, and MCP/API integration.
+An AI-powered enterprise knowledge assistant built with Retrieval-Augmented Generation (RAG), LangGraph, FastAPI, and the Model Context Protocol (MCP).
 
-## Phase 1: Document ingestion
+The system retrieves relevant knowledge-base content, generates answers with citations, and enforces team-based access control.
 
-This starter currently implements:
-- Markdown document loading and YAML front matter validation
-- Extraction of title, doc_id, team, date, and version metadata
-- Section-aware chunking using Markdown `##` and `###` headings
-- Latest-version selection for documents sharing a `doc_id`
-- JSONL chunk output and an ingestion report
-- Initial automated tests
+## Features
 
-The 12 supplied Markdown knowledge-base documents are stored in `app/data/documents/`.
+- Markdown document ingestion with YAML metadata validation.
+- Section-aware chunking using Markdown headings.
+- Latest-version selection for documents sharing a document ID.
+- ChromaDB vector search combined with BM25 keyword retrieval.
+- Reciprocal Rank Fusion for hybrid retrieval.
+- Groq-powered answer generation with source citations.
+- LangGraph workflow for input validation, answer generation, and response validation.
+- FastAPI endpoint protected by team-specific API keys.
+- MCP tools for searching knowledge, retrieving sections, and listing accessible sources.
+- Team-based document access restrictions.
+- Audit logging without storing API keys or retrieved document contents.
+- Docker and Docker Compose deployment.
 
-**Important:** The separate assessment answer-key PDF is intentionally not included in the indexed knowledge base.
+## Architecture
 
-## Windows setup
-
-```powershell
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m app.rag.ingestion
-pytest -q
-```
-
-## Output
-
-The ingestion command creates:
-- `storage/chunks.jsonl`
-- `storage/ingestion_report.json`
-
-## Planned next phases
-
-1. Embeddings, vector database, retrieval, and reranking
-2. Server-side team access control and API-key authentication
-3. LangGraph agent workflow and citations
-4. MCP server with `search_knowledge`, `get_document_section`, and `list_sources`
-5. FastAPI `POST /ask`, audit logging, and Docker Compose
-6. Evaluation against the supplied assessment questions and security attacks
-
-This repository is being developed incrementally for the C2 Level Assessment.
+```mermaid
+flowchart TD
+    A[User / Client] --> B[FastAPI]
+    B --> C[API Key Authentication]
+    C --> D[Team Access Control]
+    D --> E[LangGraph Workflow]
+    E --> F[Hybrid Retrieval]
+    F --> G[ChromaDB Vector Search]
+    F --> H[BM25 Keyword Search]
+    G --> I[Rank Fusion]
+    H --> I
+    I --> J[Authorized Context]
+    J --> K[Groq LLM]
+    K --> L[Citation Validation]
+    L --> M[Answer and Sources]
+    B --> N[Audit Logging]
+    O[MCP Client] --> P[MCP Server]
+    P --> D
+    P --> F

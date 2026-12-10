@@ -6,3 +6,7 @@ rank-bm25
 groq
 python-dotenv
 langgraph
+fastapi
+uvicorn[standard]
+mcp[cli]>=1.0.0,<2.0.0
+httpx

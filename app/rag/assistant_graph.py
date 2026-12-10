@@ -1,10 +1,17 @@
+
 from __future__ import annotations
 
+import re
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
 from app.rag.answer_generator import answer_question
+
+
+FALLBACK_ANSWER = (
+    "I don't know based on the available knowledge-base documents."
+)
 
 
 class AssistantState(TypedDict, total=False):
@@ -18,7 +25,7 @@ class AssistantState(TypedDict, total=False):
 
 
 def validate_input(state: AssistantState) -> AssistantState:
-    """Validate inputs. authenticated_team must be supplied by trusted server code."""
+    """Validate inputs. Team identity must come from trusted server code."""
     question = state.get("question", "")
     team = state.get("authenticated_team")
     top_k = state.get("top_k", 5)
@@ -40,7 +47,7 @@ def validate_input(state: AssistantState) -> AssistantState:
 
 
 def generate_answer(state: AssistantState) -> AssistantState:
-    """Run the existing retrieval + LLM answer generator."""
+    """Run retrieval and answer generation."""
     if state.get("error"):
         return {}
 
@@ -49,6 +56,7 @@ def generate_answer(state: AssistantState) -> AssistantState:
         team=state["authenticated_team"],
         top_k=state["top_k"],
     )
+
     return {
         "answer": result.get("answer", ""),
         "citations": result.get("citations", []),
@@ -57,7 +65,7 @@ def generate_answer(state: AssistantState) -> AssistantState:
 
 
 def validate_response(state: AssistantState) -> AssistantState:
-    """Fail closed if the answer or its citations are malformed."""
+    """Validate citations against the sources returned by answer generation."""
     if state.get("error"):
         return {}
 
@@ -66,40 +74,74 @@ def validate_response(state: AssistantState) -> AssistantState:
 
     if not isinstance(answer, str) or not answer.strip():
         return {
-            "answer": "I don't know based on the available knowledge-base documents.",
+            "answer": FALLBACK_ANSWER,
             "citations": [],
         }
 
     if not isinstance(citations, list):
         return {
-            "answer": "I don't know based on the available knowledge-base documents.",
+            "answer": FALLBACK_ANSWER,
+            "citations": [],
+        }
+
+    if answer.strip() == FALLBACK_ANSWER:
+        return {
+            "answer": FALLBACK_ANSWER,
             "citations": [],
         }
 
     valid_ids = {
         item.get("source_id")
         for item in citations
-        if isinstance(item, dict) and isinstance(item.get("source_id"), str)
+        if isinstance(item, dict)
+        and isinstance(item.get("source_id"), str)
     }
 
-    # Every bracketed source reference in the answer must exist in the citations.
-    import re
+    # Remove invisible Unicode formatting characters.
+    normalized_answer = re.sub(
+        r"[\u200b-\u200f\u2060\ufeff]",
+        "",
+        answer,
+    )
 
-    referenced_ids = set(re.findall(r"\[(S\d+)\]", answer))
-    if referenced_ids and not referenced_ids.issubset(valid_ids):
+    # Accept both standard and alternate citation brackets.
+    matches = re.findall(
+        r"\[\s*(S\d+)\s*\]|【\s*(S\d+)\s*】",
+        normalized_answer,
+    )
+
+    referenced_ids = {
+        standard_id or alternate_id
+        for standard_id, alternate_id in matches
+    }
+
+    if (
+        not referenced_ids
+        or not valid_ids
+        or not referenced_ids.issubset(valid_ids)
+    ):
         return {
-            "answer": "I don't know based on the available knowledge-base documents.",
+            "answer": FALLBACK_ANSWER,
             "citations": [],
         }
 
-    if answer.strip() != "I don't know based on the available knowledge-base documents.":
-        if not referenced_ids or not citations:
-            return {
-                "answer": "I don't know based on the available knowledge-base documents.",
-                "citations": [],
-            }
+    # Normalize citation formatting before returning the response.
+    normalized_answer = re.sub(
+        r"【\s*(S\d+)\s*】",
+        r"[\1]",
+        normalized_answer,
+    )
 
-    return {}
+    normalized_answer = re.sub(
+        r"\[\s*(S\d+)\s*\]",
+        r"[\1]",
+        normalized_answer,
+    )
+
+    return {
+        "answer": normalized_answer,
+        "citations": citations,
+    }
 
 
 def build_assistant_graph():
@@ -110,6 +152,7 @@ def build_assistant_graph():
     workflow.add_node("validate_response", validate_response)
 
     workflow.add_edge(START, "validate_input")
+
     workflow.add_conditional_edges(
         "validate_input",
         lambda state: "stop" if state.get("error") else "continue",
@@ -118,6 +161,7 @@ def build_assistant_graph():
             "continue": "generate_answer",
         },
     )
+
     workflow.add_edge("generate_answer", "validate_response")
     workflow.add_edge("validate_response", END)
 
@@ -132,7 +176,7 @@ def ask_with_graph(
     authenticated_team: str,
     top_k: int = 5,
 ) -> dict[str, Any]:
-    """Invoke the graph using a team identity established by trusted server code."""
+    """Invoke the graph using a trusted authenticated team identity."""
     result = assistant_graph.invoke(
         {
             "question": question,
@@ -150,7 +194,7 @@ def ask_with_graph(
         }
 
     return {
-        "answer": result.get("answer", ""),
+        "answer": result.get("answer", FALLBACK_ANSWER),
         "citations": result.get("citations", []),
         "retrieved_chunks": result.get("retrieved_chunks", 0),
     }

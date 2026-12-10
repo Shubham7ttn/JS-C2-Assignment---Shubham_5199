@@ -1,3 +1,4 @@
+
 """RAG answer generation for the Secure Knowledge Assistant.
 
 The caller must pass `team` from trusted server-side authentication.
@@ -153,18 +154,47 @@ def answer_question(
     if not generated:
         generated = FALLBACK_ANSWER
 
-    # Do not return uncited claims. Only accept citations that map to supplied
-    # sources; if the model omitted citations or invented their IDs, fail closed.
-    cited_ids = set(re.findall(r"\[(S\d+)\]", generated))
+    # Remove invisible Unicode formatting characters sometimes inserted by the LLM.
+    generated = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", generated)
+
+    # Accept both [S1] and 【S1】 citation formats.
+    citation_matches = re.findall(
+        r"\[\s*(S\d+)\s*\]|\【\s*(S\d+)\s*\】",
+        generated,
+    )
+
+    cited_ids = {
+        standard_id or alternate_id
+        for standard_id, alternate_id in citation_matches
+    }
+
     valid_ids = {source["source_id"] for source in sources}
     valid_cited_ids = cited_ids & valid_ids
 
-    if generated == FALLBACK_ANSWER or not valid_cited_ids:
+    # Fail closed if citations are missing or invalid.
+    if (
+        generated == FALLBACK_ANSWER
+        or not valid_cited_ids
+        or cited_ids - valid_ids
+    ):
         return {
             "answer": FALLBACK_ANSWER,
             "citations": [],
             "retrieved_chunks": len(sources),
         }
+
+    # Convert alternate citation formatting into standard [S1] format.
+    generated = re.sub(
+        r"【\s*(S\d+)\s*】",
+        r"[\1]",
+        generated,
+    )
+
+    generated = re.sub(
+        r"\[\s*(S\d+)\s*\]",
+        r"[\1]",
+        generated,
+    )
 
     citations = [
         {

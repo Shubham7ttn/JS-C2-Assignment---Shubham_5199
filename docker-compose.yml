@@ -1,0 +1,18 @@
+services:
+  knowledge-assistant:
+    build: .
+    container_name: secure-knowledge-assistant
+    ports:
+      - "8000:8000"
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      HR_API_KEY: ${HR_API_KEY:?Set HR_API_KEY}
+      FINANCE_API_KEY: ${FINANCE_API_KEY:?Set FINANCE_API_KEY}
+      AUDIT_LOG_PATH: /app/storage/audit.jsonl
+    volumes:
+      - knowledge_storage:/app/storage
+    restart: unless-stopped
+
+volumes:
+  knowledge_storage:
